@@ -87,12 +87,13 @@ ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
 
 def validate() -> None:
     missing = [n for n in ("TELEGRAM_BOT_TOKEN", "ANTHROPIC_API_KEY") if not _env(n)]
-    if not OWNER_ID:
-        missing.append("TELEGRAM_OWNER_ID")
-    if not TEAM_CHAT_ID:
-        missing.append("TELEGRAM_TEAM_CHAT_ID")
     if missing:
         raise RuntimeError("Missing required settings: " + ", ".join(missing))
+
+
+def setup_mode() -> bool:
+    """No owner/team chat ids yet: the bot only answers /chatid so you can find them."""
+    return not (OWNER_ID and TEAM_CHAT_ID)
 
 
 def email_ready() -> bool:

@@ -227,7 +227,10 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_chatid(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.effective_message.reply_text(f"Chat id: {update.effective_chat.id}\nYour user id: {update.effective_user.id}")
+    chat = update.effective_chat
+    kind = "Team group chat id (TELEGRAM_TEAM_CHAT_ID)" if chat.type in ("group", "supergroup") else "Private chat id"
+    await update.effective_message.reply_text(
+        f"{kind}: {chat.id}\nYour user id (TELEGRAM_OWNER_ID if you're Gerald): {update.effective_user.id}")
 
 
 async def cmd_clients(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -378,6 +381,10 @@ def main() -> None:
     config.validate()
     app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).build()
     app.add_handler(CommandHandler("chatid", cmd_chatid))  # works anywhere, for setup
+    if config.setup_mode():
+        log.warning("Setup mode: set TELEGRAM_OWNER_ID and TELEGRAM_TEAM_CHAT_ID. Only /chatid works until then.")
+        app.run_polling(allowed_updates=Update.ALL_TYPES)
+        return
     for name, fn in (("start", cmd_help), ("help", cmd_help), ("clients", cmd_clients), ("status", cmd_status),
                      ("pending", cmd_pending), ("scan", cmd_scan), ("close", cmd_close), ("reset", cmd_reset),
                      ("selftest", cmd_selftest), ("templates", cmd_templates), ("export", cmd_export)):

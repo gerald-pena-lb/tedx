@@ -48,7 +48,7 @@ email reveal, CAPTCHAs, the author's video intro.
 2. operations@leadersbrands.ae: 2-step verification on, create an App Password.
 3. Railway: Deploy from GitHub > gerald-pena-lb/tedx. Add a Volume at /data. Variables (see .env.example):
    TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY, EMAIL_PASSWORD, PODMATCH_EMAIL, PODMATCH_PASSWORD, COORDINATOR_TELEGRAM.
-4. Send /chatid privately and in the group; add TELEGRAM_OWNER_ID and TELEGRAM_TEAM_CHAT_ID.
+4. The bot starts in setup mode. Send /chatid in the group and privately, add TELEGRAM_TEAM_CHAT_ID and TELEGRAM_OWNER_ID, and Railway redeploys.
 5. /selftest in the group. If PodMatch asks for a code, the agent asks in the group; reply with it.
 6. Paste the three templates (General Outreach, TEDx follow-up, podcast endorsement) and name them.
 7. Add the first author, then /scan.
