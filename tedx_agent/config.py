@@ -31,7 +31,7 @@ ANTHROPIC_API_KEY = _env("ANTHROPIC_API_KEY")
 CLAUDE_MODEL = _env("CLAUDE_MODEL", "claude-sonnet-5-5")
 
 # ---- Email (any provider; Google Workspace works with an app password) ----
-EMAIL_ADDRESS = _env("EMAIL_ADDRESS")            # the mailbox the agent sends from and reads
+EMAIL_ADDRESS = _env("EMAIL_ADDRESS", "operations@leadersbrands.ae")  # mailbox the agent sends from and reads
 EMAIL_PASSWORD = _env("EMAIL_PASSWORD")          # app password
 EMAIL_FROM_NAME = _env("EMAIL_FROM_NAME", "Leaders Brands Speaker Team")
 IMAP_HOST = _env("IMAP_HOST", "imap.gmail.com")
@@ -39,7 +39,8 @@ IMAP_PORT = int(_env("IMAP_PORT", "993"))
 SMTP_HOST = _env("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(_env("SMTP_PORT", "465"))
 # Head of Operations. CC'd on EVERY email the agent sends. Enforced in code.
-HEAD_OF_OPS_EMAIL = _env("HEAD_OF_OPS_EMAIL", "operations@leadersbrands.ae")
+HEAD_OF_OPS_EMAIL = _env("HEAD_OF_OPS_EMAIL", "anette.liwanag@leadersbrands.ae")
+HEAD_OF_OPS_NAME = _env("HEAD_OF_OPS_NAME", "Anette Liwanag")
 EMAIL_SIGNATURE = _env("EMAIL_SIGNATURE", "Leaders Brands\nwww.leadersbrands.com").replace("\\n", "\n")
 INBOX_POLL_MINUTES = int(_env("INBOX_POLL_MINUTES", "10"))
 

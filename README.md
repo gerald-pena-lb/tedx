@@ -18,7 +18,7 @@ Head of Operations), tracks every application, and archives a client's file when
   - Event takes email applications: it emails them after someone taps **Approve**.
   - Event uses a web form: after approval it posts the answers and link, the team submits, then taps
     **Mark submitted**.
-- **Email**: every send needs Approve from anyone in the team chat. The Head of Operations is CC'd on
+- **Email**: every send needs Approve from anyone in the team chat. The Head of Operations (Anette Liwanag) is CC'd on
   every email in code (`mailer.with_ops_cc`), not by the model. It reads replies, updates the status
   (pending / accepted / declined) and posts a summary. No reply after 10 days: it drafts a follow-up
   for approval (max 2).
@@ -46,7 +46,7 @@ Listen Notes (`LISTENNOTES_API_KEY`, listennotes.com/api) adds topic search acro
 
 1. Create a new bot with @BotFather. Add it to the team group, send `/chatid` there for the group id,
    and send it `/chatid` in a private chat for your user id.
-2. Mailbox: the agent sends from `EMAIL_ADDRESS`. On Google Workspace turn on 2-step verification for
+2. Mailbox: the agent sends from operations@leadersbrands.ae (`EMAIL_ADDRESS`). On Google Workspace turn on 2-step verification for
    that account and create an App Password for `EMAIL_PASSWORD`.
 3. Railway: New project > Deploy from GitHub > `gerald-pena-lb/tedx`. Add a Volume mounted at `/data`.
    Paste the variables from `.env.example`.

@@ -1,7 +1,7 @@
 import os, tempfile
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
-os.environ["HEAD_OF_OPS_EMAIL"] = "operations@leadersbrands.ae"
-os.environ["EMAIL_ADDRESS"] = "speakers@leadersbrands.ae"
+os.environ["HEAD_OF_OPS_EMAIL"] = "anette.liwanag@leadersbrands.ae"
+os.environ["EMAIL_ADDRESS"] = "operations@leadersbrands.ae"
 
 from tedx_agent import mailer, store, tedx, agent  # noqa: E402
 
@@ -14,10 +14,11 @@ SAMPLE = """<table><tr><td>Date October 23, 2026</td>
 
 def test_ops_always_cc():
     m = mailer.build_message("org@tedxfoo.com", "Hi", "Body")
-    assert "operations@leadersbrands.ae" in m["Cc"]
-    m = mailer.build_message("org@tedxfoo.com", "Hi", "Body", cc="OPERATIONS@leadersbrands.ae, a@b.com")
-    assert m["Cc"].lower().count("operations@leadersbrands.ae") == 1
-    m = mailer.build_message("operations@leadersbrands.ae", "Hi", "Body")
+    assert m["Cc"] == "Anette Liwanag <anette.liwanag@leadersbrands.ae>"
+    assert "operations@leadersbrands.ae" in m["From"]
+    m = mailer.build_message("org@tedxfoo.com", "Hi", "Body", cc="ANETTE.LIWANAG@leadersbrands.ae, a@b.com")
+    assert m["Cc"].lower().count("anette.liwanag@leadersbrands.ae") == 1
+    m = mailer.build_message("anette.liwanag@leadersbrands.ae", "Hi", "Body")
     assert m["Cc"] is None
 
 

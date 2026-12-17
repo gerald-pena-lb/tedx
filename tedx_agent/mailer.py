@@ -29,12 +29,14 @@ def with_ops_cc(to: list[str], cc: list[str]) -> list[str]:
     ops = config.HEAD_OF_OPS_EMAIL.lower()
     cc = [c for c in cc if c.lower() != ops]
     if ops and ops not in [t.lower() for t in to]:
-        cc.append(config.HEAD_OF_OPS_EMAIL)
+        cc.append(formataddr((config.HEAD_OF_OPS_NAME, config.HEAD_OF_OPS_EMAIL)) if config.HEAD_OF_OPS_NAME
+                  else config.HEAD_OF_OPS_EMAIL)
     return cc
 
 
 def build_message(to, subject: str, body: str, cc=None, in_reply_to: str = "", references: str = "") -> EmailMessage:
-    to_l, cc_l = _split(to), with_ops_cc(_split(to), _split(cc))
+    to_l = _split(to)
+    cc_l = with_ops_cc(to_l, _split(cc))
     if not to_l:
         raise ValueError("No recipient email address")
     msg = EmailMessage()
