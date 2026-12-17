@@ -1,57 +1,57 @@
-# Leaders Brands Speaker Agent (TEDx + podcasts)
+# Leaders Brands Speaker Agent (TEDx + PodMatch)
 
-A Telegram agent that finds TEDx stages and podcast guest spots for Leaders Brands author clients,
-learns what the team wants for each client, drafts applications, emails organizers (always CCing the
-Head of Operations), tracks every application, and archives a client's file when the project closes.
+A Telegram agent that takes over the researcher role in the SOP "Sourcing podcast and TEDx opportunities for
+authors": it finds TEDx stages on TED.com and podcast spots in PodMatch for author clients, does the outreach,
+logs everything, and hands each opportunity to the client coordinator (Ally). Anette Liwanag owns the process.
 
 ## What it does
 
-- **Client memory**: keeps a file per author: bio, book, topics, talk ideas, where they live and will
-  speak, preferences, links. Tell it things in chat and it saves them. Closed clients stay on file.
-- **Morning search** (default 08:00 Manila): reads the ted.com TEDx event list, filters by each client's
-  dates, places and event types, ranks with Claude, finds each event's speaker application link and
-  contact, then searches podcasts (Listen Notes + PodMatch). Posts the picks in the team group with
-  **Want / Skip** buttons.
-- **Learns the team's taste**: every few Want/Skip taps it updates a "learned" note on the client and
-  uses it in later rankings.
-- **Applications**: on Want, it researches the event and drafts the full application.
-  - Event takes email applications: it emails them after someone taps **Approve**.
-  - Event uses a web form: after approval it posts the answers and link, the team submits, then taps
-    **Mark submitted**.
-- **Email**: every send needs Approve from anyone in the team chat. The Head of Operations (Anette Liwanag) is CC'd on
-  every email in code (`mailer.with_ops_cc`), not by the model. It reads replies, updates the status
-  (pending / accepted / declined) and posts a summary. No reply after 10 days: it drafts a follow-up
-  for approval (max 2).
-- **Asks for help**: anything it can't do (web forms, CAPTCHAs, PodMatch messages, missing info) is
-  posted in the group as a clear to-do.
-- **Status**: "what's pending for Jane?", "what got turned down?", or `/status Jane`.
-- **Close**: "close Jane's project" (needs approval). Stops searches, writes the full file (profile,
-  every opportunity, history, emails) to `/data/archive/`, and keeps it in the database.
+**Client files (memory).** One file per author: categories, one sheet/bio, book and product description,
+endorsement email, preferred TEDx locations, travel range, schools (alumni ties), language, video intro, links.
+Tell it in chat and it saves. Missing SOP inputs are flagged to Ally each morning. Closed clients stay on file.
 
-Statuses: suggested, wanted, skipped, applying, applied, pending, accepted, declined, no_response, withdrawn.
+**Every morning (08:00 Manila), per active author:**
+- TEDx (Workflow A): reads the TED.com listing, keeps events 4 to 5 months out up to about 14 months, filters by
+  the author's places (default United States), alumni ties and the SOP event-type rules (Standard/University yes,
+  Youth only if adults organize, Salon ask, Women only for women authors, performance formats skipped). For top
+  picks it opens the event page and website (or searches the web and confirms by location, date, theme) and collects
+  theme, open form, deadline, contact, organizer + LinkedIn, mailing list. No site or contact = skipped. Picks go to
+  the TEDx sheet (if Sheets is set up) and the group with Want / Skip.
+- Podcasts (Workflow B): signs in to PodMatch in its own browser, reads the author's matches, searches by category,
+  saves shows that pass the rules (active, English, fit, judged on reach and quality).
+- Learns from Want/Skip taps.
 
-## PodMatch
+**On Want:** TEDx with an open form goes to Ally with the deadline (the author applies personally). No form: General
+Outreach email to the event's published address plus a to-do to message the organizer on LinkedIn and join the
+mailing list. Podcast: duplicate check, then an endorsement as a PodMatch message (or email if the show lists one).
+Drafting the application for the author only if the team asks (SOP fallback).
 
-PodMatch has no public API, so there are two paths:
-1. **Inbox (main)**: PodMatch match and message emails that reach the agent's mailbox are read and
-   turned into podcast suggestions. Set each client's PodMatch notification email to (or forward it to)
-   the agent mailbox.
-2. **Browser login (backup)**: with `PODMATCH_ACCOUNTS` set, it signs in to the client's PodMatch guest
-   account and reads the matches page. If PodMatch asks for a code or CAPTCHA, the team has to do that
-   step. Messaging hosts inside PodMatch is left to the team.
+**Inbox (every 10 min, operations@leadersbrands.ae):** replies update the status and trigger the next SOP step
+(open: get the link, tell Ally same day; closed: ask what they want; invitation: log it, tag Ally, draft the handoff
+naming Ally with Ally CC'd). Bounces go on the do-not-send list. TEDx newsletters announcing speaker windows and
+PodMatch invitation emails are picked up too.
 
-Listen Notes (`LISTENNOTES_API_KEY`, listennotes.com/api) adds topic search across active podcasts.
+**Rules in code:** every email, application and PodMatch message needs Approve (anyone in the group). Emails go
+from operations@leadersbrands.ae and always CC Anette Liwanag. Never the same author to the same show twice;
+shared/network addresses blocked; bounced addresses kept, never retried. Follow-ups only when research runs dry
+(and 14+ days after the last email). Invitations count as delivered and are kept as evidence. Hosts are never
+screened by nationality or name.
 
-## Setup (Railway, same as foxxy)
+**Weekly (Monday):** this week's invitations, tagging Ally. **Episode live:** "Ally says X's episode is out" and it
+finds and logs the link. **Close:** "close Jane's project" (approval) stops searches and archives the full file.
 
-1. Create a new bot with @BotFather. Add it to the team group, send `/chatid` there for the group id,
-   and send it `/chatid` in a private chat for your user id.
-2. Mailbox: the agent sends from operations@leadersbrands.ae (`EMAIL_ADDRESS`). On Google Workspace turn on 2-step verification for
-   that account and create an App Password for `EMAIL_PASSWORD`.
-3. Railway: New project > Deploy from GitHub > `gerald-pena-lb/tedx`. Add a Volume mounted at `/data`.
-   Paste the variables from `.env.example`.
-4. In the group, run `/selftest`. It checks ted.com reading, email login and keys.
-5. Add your first client: "New client: Jane Doe, author of ... ". Then `/scan` to run a search right away.
+Can't do (posts a to-do instead): web forms, mailing list sign-ups, LinkedIn/Facebook/Instagram messages, YouTube
+email reveal, CAPTCHAs, the author's video intro.
 
-Run locally: `pip install -r requirements.txt && python -m playwright install chromium`, copy
-`.env.example` to `.env`, then `python -m tedx_agent.bot`. Tests: `pytest`.
+## Setup (Railway)
+1. @BotFather: /newbot, copy the token, add the bot to the team group, turn Group Privacy off.
+2. operations@leadersbrands.ae: 2-step verification on, create an App Password.
+3. Railway: Deploy from GitHub > gerald-pena-lb/tedx. Add a Volume at /data. Variables (see .env.example):
+   TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY, EMAIL_PASSWORD, PODMATCH_EMAIL, PODMATCH_PASSWORD, COORDINATOR_TELEGRAM.
+4. Send /chatid privately and in the group; add TELEGRAM_OWNER_ID and TELEGRAM_TEAM_CHAT_ID.
+5. /selftest in the group. If PodMatch asks for a code, the agent asks in the group; reply with it.
+6. Paste the three templates (General Outreach, TEDx follow-up, podcast endorsement) and name them.
+7. Add the first author, then /scan.
+
+Google Sheets (optional): service account shared as Editor on the Universal Tracker and Podcast Report, JSON key in
+GOOGLE_SERVICE_ACCOUNT_JSON. The tracker must be a Google Sheet, not an uploaded .xlsx.
