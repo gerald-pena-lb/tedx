@@ -55,6 +55,8 @@ _db.executescript(
         id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, role TEXT, text TEXT, ts TEXT
     );
     CREATE TABLE IF NOT EXISTS seen_mail (uid TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS do_not_send (email TEXT PRIMARY KEY COLLATE NOCASE, reason TEXT, ts TEXT);
+    CREATE TABLE IF NOT EXISTS templates (name TEXT PRIMARY KEY, body TEXT, ts TEXT);
     """
 )
 _db.commit()
@@ -63,16 +65,23 @@ STATUSES = [
     "suggested",    # agent found it, team hasn't decided
     "wanted",       # team wants it for this client
     "skipped",      # team passed
-    "applying",     # application being prepared / waiting on the team
-    "applied",      # application submitted (form or email)
-    "pending",      # organizer/host replied, decision not final
-    "accepted",     # booked
-    "declined",     # turned down
-    "no_response",  # gave up after follow-ups
+    # TEDx
+    "forwarded",    # open application form handed to Ally; the author applies personally
+    "inquired",     # General Outreach email sent (no form), waiting on the organizer
+    "applying",     # fallback: agent drafted the application for the team to submit
+    "applied",      # application submitted
+    "pending",      # organizer replied, decision not final
+    "accepted",     # TEDx slot confirmed
+    # Podcasts
+    "endorsed",     # endorsement email / PodMatch request sent
+    "invited",      # host invited the author (counts as delivered, per the client agreement)
+    "live",         # episode published
+    # Either
+    "declined",     # turned down, or the organizer doesn't take endorsements
+    "no_response",
     "withdrawn",
 ]
-OPEN_STATUSES = ("wanted", "applying", "applied", "pending")
-
+OPEN_STATUSES = ("wanted", "forwarded", "inquired", "applying", "applied", "pending", "endorsed", "invited")
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -351,3 +360,54 @@ def recent_chat(chat_id: int, limit: int = 30) -> list[dict]:
 
 def mark_chat_reset(chat_id: int) -> None:
     set_setting(f"reset_after:{chat_id}", str(_q("SELECT COALESCE(MAX(id),0) FROM chat_log")[0][0]))
+
+
+# ---------- do-not-send list (SOP: never delete, mark bad/bounced/shared addresses) ----------
+
+def mark_do_not_send(email_addr: str, reason: str) -> None:
+    _x("INSERT OR REPLACE INTO do_not_send (email, reason, ts) VALUES (?,?,?)", (email_addr.strip(), reason, now()))
+
+
+def do_not_send_reason(email_addr: str) -> str | None:
+    row = (_q("SELECT reason FROM do_not_send WHERE email=?", ((email_addr or "").strip(),)) or [None])[0]
+    return row[0] if row else None
+
+
+def endorsement_check(client_id: int, email_addr: str, show_name: str = "") -> dict:
+    """SOP duplicate check before every podcast endorsement."""
+    e = (email_addr or "").strip().lower()
+    out = {"email": e, "do_not_send": do_not_send_reason(e), "already_for_this_author": [],
+           "for_other_authors": [], "other_show_names": []}
+    if not e:
+        return out
+    rows = _q("SELECT o.id, o.client_id, o.name, o.status, c.name FROM opportunities o JOIN clients c ON c.id=o.client_id"
+              " WHERE lower(o.contact_email)=? AND o.kind='podcast'", (e,))
+    sent = {"endorsed", "invited", "live", "declined", "no_response"}
+    for oid, cid, name, status, cname in rows:
+        if cid == client_id and status in sent:
+            out["already_for_this_author"].append({"id": oid, "show": name, "status": status})
+        elif cid != client_id and status in sent:
+            out["for_other_authors"].append({"author": cname, "show": name})
+        if show_name and name and name.strip().lower() != show_name.strip().lower():
+            out["other_show_names"].append(name)
+    out["other_show_names"] = sorted(set(out["other_show_names"]))
+    out["ok_to_send"] = not out["do_not_send"] and not out["already_for_this_author"] and not out["other_show_names"]
+    if out["other_show_names"]:
+        out["note"] = "Same email under a different show name: shared/network address. Mark do-not-send, don't use."
+    return out
+
+
+def endorsements_today() -> int:
+    from datetime import date
+    return _q("SELECT COUNT(*) FROM history WHERE note LIKE 'Status % -> endorsed%' AND ts>=?",
+              (date.today().isoformat(),))[0][0]
+
+
+# ---------- email templates ----------
+
+def set_template(name: str, body: str) -> None:
+    _x("INSERT OR REPLACE INTO templates (name, body, ts) VALUES (?,?,?)", (name.strip().lower(), body, now()))
+
+
+def templates() -> dict:
+    return {r[0]: r[1] for r in _q("SELECT name, body FROM templates ORDER BY name")}

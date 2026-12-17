@@ -17,28 +17,33 @@ logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", le
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("bot")
 
-HELP = """Leaders Brands Speaker Agent. I find TEDx stages and podcast guest spots for our author clients.
+HELP = """Leaders Brands Speaker Agent. I do the researcher's job from the sourcing SOP: TEDx stages from TED.com
+and podcast spots from PodMatch for our authors, outreach, logging, and handoffs to {coord}.
 
 Talk to me normally (in the group, mention me or reply to my message), for example:
-- New client: Jane Doe, author of The Quiet Leader, lives in Austin, open to US travel. Topics: introvert leadership...
-- What TEDx events fit Jane in the next 6 months?
-- Find podcasts on introvert leadership for Jane
-- What's pending for Jane? What got turned down?
-- Draft the application for #12
-- Email the organizer of #12 and ask if speaker applications are still open
+- New client: Jane Doe, author of The Quiet Leader. Categories: Leadership, Business. Lives in Austin, will travel
+  in the US. Schools: UT Austin. Here's her bio / book description / endorsement email: ...
+- What TEDx events fit Jane? Any open application forms?
+- Find PodMatch shows for Jane
+- What's pending for Jane? What got turned down? Any invitations this week?
+- Here's our General Outreach template: ... (I'll save it)
+- Ally says Jane's episode with The Growth Show is out
 - Close Jane's project, she's booked
 
-Every morning at {time} I post new matches here with Want / Skip buttons. When you tap Want I research it
-and draft the application. Nothing is emailed or submitted until someone taps Approve, and every email
-CCs {ops}.
+Every morning at {time} I check the TEDx listing and PodMatch and post picks with Want / Skip. On Want I take the
+next SOP step: open TEDx forms go to {coord} with the deadline (the author applies), no form means an outreach
+email, podcasts get an endorsement. Nothing is sent until someone taps Approve. Emails go from {mailbox} and CC
+{ops}.
 
 Shortcuts:
 /clients - who's on file
-/status Jane - applications, pending, booked, turned down
+/status Jane - forms with author, inquiries, applied, invited, live, turned down
 /pending - items waiting for approval
 /scan - run the morning search now
+/templates - saved email templates
+/export - everything as a spreadsheet (CSV)
 /close Jane - close a project and archive the client file
-/selftest - check ted.com, email and keys
+/selftest - check ted.com, email, PodMatch, sheets
 /reset - clear chat context"""
 
 agents: dict[int, agent.Agent] = {}
@@ -119,6 +124,8 @@ async def post_jobs(bot, posts: list[jobs.Post]) -> None:
     for p in posts:
         markup = opp_keyboard(p.opp_id) if p.opp_id else (approval_keyboard(p.approval_id) if p.approval_id else None)
         await send(bot, config.TEAM_CHAT_ID, p.text, markup)
+        if p.agent_prompt:
+            await run_agent(bot, config.TEAM_CHAT_ID, f"{p.text}\n\n{p.agent_prompt}", {"id": 0, "name": "Inbox"})
 
 
 # ---------- handlers ----------
@@ -161,11 +168,19 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
                                   disable_web_page_preview=True)
         asyncio.create_task(asyncio.to_thread(jobs.learn_from_decisions, o["client_id"]))
         if status == "wanted":
-            await run_agent(ctx.bot, config.TEAM_CHAT_ID,
-                            f"{who} tapped Want on #{oid}. Get the full details (deadline, application link, "
-                            "speaker contact), save them on the opportunity, then draft the application with "
-                            "propose_application. If something you need is missing from the client file, ask the "
-                            "team for it in one short list.", {"id": update.effective_user.id, "name": who})
+            if o["kind"] == "tedx":
+                step = ("Follow Workflow A 'Act on the event': confirm the details on the event site (theme, deadline, "
+                        "form, contact, organizer, mailing list) and save them. If an application form is open, hand it "
+                        "to the coordinator now with the deadline (forward_to_coordinator); the author applies "
+                        "personally. If there's no form, propose the General Outreach email to the event's published "
+                        "address and ask the team to message the organizer on LinkedIn and join the mailing list.")
+            else:
+                step = ("Follow Workflow B 'Endorse': check the show in PodMatch, run endorsement_check on any contact "
+                        "email, then propose the endorsement as a PodMatch message (or an email if the show lists "
+                        "one), personalized from the author's endorsement email.")
+            await run_agent(ctx.bot, config.TEAM_CHAT_ID, f"{who} tapped Want on #{oid}. {step} If something "
+                            "you need is missing from the client file, ask for it in one short list.",
+                            {"id": update.effective_user.id, "name": who})
         return
     if kind == "ap":
         aid, choice = int(rest[0]), rest[1]
@@ -207,7 +222,8 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     await send(ctx.bot, update.effective_chat.id,
-               HELP.format(time=config.MORNING_SCAN_TIME, ops=config.HEAD_OF_OPS_EMAIL))
+               HELP.format(time=config.MORNING_SCAN_TIME, ops=f"{config.HEAD_OF_OPS_NAME} ({config.HEAD_OF_OPS_EMAIL})",
+                           coord=config.COORDINATOR_NAME, mailbox=config.EMAIL_ADDRESS))
 
 
 async def cmd_chatid(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -230,8 +246,10 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await send(ctx.bot, update.effective_chat.id, f"No client matching '{name}'." if name else "No active clients.")
         return
     out = []
-    groups = [("To apply", ["wanted", "applying"]), ("Applied", ["applied"]), ("Pending", ["pending"]),
-              ("Booked", ["accepted"]), ("Turned down", ["declined"]), ("No response", ["no_response"])]
+    groups = [("Wanted, next step pending", ["wanted", "applying"]), ("TEDx form with author", ["forwarded"]),
+              ("TEDx inquiry sent", ["inquired"]), ("Applied", ["applied"]), ("Pending reply", ["pending"]),
+              ("Podcast endorsed", ["endorsed"]), ("Invited", ["invited"]), ("Live / accepted", ["live", "accepted"]),
+              ("Turned down", ["declined"]), ("No response", ["no_response"])]
     for c in clients:
         out.append(f"{c['name']}{' [closed]' if c['status'] == 'closed' else ''}")
         for label, sts in groups:
@@ -291,13 +309,52 @@ async def cmd_selftest(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
                 lines.append(f"Email: FAILED {e}")
         else:
             lines.append("Email: not set up (EMAIL_ADDRESS / EMAIL_PASSWORD)")
-        lines.append(f"Listen Notes: {'key set' if config.LISTENNOTES_API_KEY else 'no key'}")
-        lines.append(f"PodMatch logins: {', '.join(config.PODMATCH_ACCOUNTS) or 'none'}")
+        from . import podcasts, sheets
+        if podcasts.ready():
+            try:
+                lines.append(f"PodMatch: {podcasts.login().get('status')}")
+            except Exception as e:  # noqa: BLE001
+                lines.append(f"PodMatch: FAILED {str(e)[:200]}")
+        else:
+            lines.append("PodMatch: no login set (PODMATCH_EMAIL / PODMATCH_PASSWORD)")
+        lines.append(f"Coordinator: {config.COORDINATOR_NAME} {config.COORDINATOR_TELEGRAM or '(no Telegram @ set)'}, "
+                     f"{config.COORDINATOR_EMAIL}")
+        lines.append(f"Google Sheets logging: {'on' if sheets.enabled() else 'off'}")
+        t = store.templates()
+        lines.append(f"Templates saved: {', '.join(t) or 'none (paste General Outreach, TEDx follow-up, podcast endorsement)'}")
         return "\n".join(lines)
     await send(ctx.bot, update.effective_chat.id, await asyncio.to_thread(check))
 
 
 # ---------- scheduled ----------
+
+async def cmd_templates(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    t = store.templates()
+    await send(ctx.bot, update.effective_chat.id, "\n\n".join(f"{k}:\n{v}" for k, v in t.items()) or
+               "No templates yet. Paste one and tell me its name (general_outreach, tedx_followup, podcast_endorsement).")
+
+
+async def cmd_export(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["id", "client", "kind", "name", "status", "event_date", "location", "deadline", "contact_email",
+                "apply_url", "url", "theme", "organizer", "organizer_linkedin", "fit", "reason", "updated"])
+    names = {c["id"]: c["name"] for c in store.list_clients(None)}
+    for o in store.list_opportunities():
+        d = o["data"]
+        w.writerow([o["id"], names.get(o["client_id"], ""), o["kind"], o["name"], o["status"], o["event_date"],
+                    o["location"], o["deadline"], o["contact_email"], o["apply_url"], o["url"], d.get("theme", ""),
+                    d.get("organizer", ""), d.get("organizer_linkedin", ""), o["fit_score"], o["fit_reason"],
+                    o["updated_at"]])
+    await ctx.bot.send_document(update.effective_chat.id, document=buf.getvalue().encode(),
+                                filename=f"speaker_tracker_{store.now()[:10]}.csv")
+
+
+async def weekly_job(ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    await post_jobs(ctx.bot, await asyncio.to_thread(jobs.weekly_digest))
+
 
 async def morning_job(ctx: ContextTypes.DEFAULT_TYPE) -> None:
     try:
@@ -323,12 +380,14 @@ def main() -> None:
     app.add_handler(CommandHandler("chatid", cmd_chatid))  # works anywhere, for setup
     for name, fn in (("start", cmd_help), ("help", cmd_help), ("clients", cmd_clients), ("status", cmd_status),
                      ("pending", cmd_pending), ("scan", cmd_scan), ("close", cmd_close), ("reset", cmd_reset),
-                     ("selftest", cmd_selftest)):
+                     ("selftest", cmd_selftest), ("templates", cmd_templates), ("export", cmd_export)):
         app.add_handler(CommandHandler(name, fn, filters=ALLOWED))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(ALLOWED & filters.TEXT & ~filters.COMMAND, on_text))
     hh, mm = (int(x) for x in config.MORNING_SCAN_TIME.split(":"))
     app.job_queue.run_daily(morning_job, time=dtime(hh, mm, tzinfo=ZoneInfo(config.TIMEZONE)))
+    app.job_queue.run_daily(weekly_job, time=dtime(hh, mm, tzinfo=ZoneInfo(config.TIMEZONE)),
+                            days=((config.WEEKLY_DIGEST_DAY + 1) % 7,))  # PTB: 0 = Sunday
     if config.email_ready():
         app.job_queue.run_repeating(inbox_job, interval=config.INBOX_POLL_MINUTES * 60, first=30)
     log.info("Speaker agent running")

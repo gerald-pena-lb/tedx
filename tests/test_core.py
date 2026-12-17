@@ -62,3 +62,36 @@ def test_approval_once():
 def test_parse_json():
     assert agent.parse_json('Sure:\n[{"a": 1}]') == [{"a": 1}]
     assert agent.parse_json('{"b": [1]}') == {"b": [1]}
+
+
+def test_endorsement_rules():
+    a = store.upsert_client("Gaffey", {"categories": ["Business"]})
+    b = store.upsert_client("Bruce", {"categories": ["Business"]})
+    o, _ = store.add_opportunity(a["id"], "podcast", "pm:1", name="Biz Show", contact_email="host@biz.com")
+    store.update_opportunity(o["id"], status="endorsed")
+    assert not store.endorsement_check(a["id"], "host@biz.com", "Biz Show")["ok_to_send"]   # same author twice
+    chk = store.endorsement_check(b["id"], "host@biz.com", "Biz Show")
+    assert chk["ok_to_send"] and chk["for_other_authors"]                                     # other author is fine
+    assert not store.endorsement_check(b["id"], "host@biz.com", "Other Show")["ok_to_send"]  # shared address
+    store.mark_do_not_send("dead@x.com", "bounced")
+    assert store.endorsement_check(b["id"], "DEAD@x.com")["do_not_send"] == "bounced"
+
+
+def test_sop_tedx_filters():
+    c = store.upsert_client("Dana", {"min_days_ahead": 0, "months_ahead": 900})  # no places -> US default
+    for ev in [{"ext_id": "w1", "name": "TEDxWomenX", "date": "2099-01-01", "city": "Boston", "country": "United States",
+                "type": "Women", "spaces": "Yes", "url": "u"},
+               {"ext_id": "s1", "name": "TEDxBoston", "date": "2099-01-02", "city": "Boston", "country": "United States",
+                "type": "Standard", "spaces": "Yes", "url": "u"},
+               {"ext_id": "p1", "name": "TEDxParis", "date": "2099-01-02", "city": "Paris", "country": "France",
+                "type": "Standard", "spaces": "Yes", "url": "u"}]:
+        store.save_tedx_event(ev)
+    ids = [e["ext_id"] for e in tedx.candidates_for(c)]
+    assert "s1" in ids and "w1" not in ids and "p1" not in ids
+    store.upsert_client("Dana", {"women_events": "yes"})
+    assert "w1" in [e["ext_id"] for e in tedx.candidates_for(store.get_client("Dana"))]
+
+
+def test_podmatch_click_guard():
+    from tedx_agent import podcasts
+    assert podcasts.SEND_WORDS.search("Send Message") and not podcasts.SEND_WORDS.search("View profile")

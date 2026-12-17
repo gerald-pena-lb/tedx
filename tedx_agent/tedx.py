@@ -93,46 +93,73 @@ def open_to_speakers(ev: dict) -> bool:
     return not any(x in s for x in ("invite", "sold out", "no"))
 
 
+SKIP_TYPES = ("play", "performance", "internal", "countdown", "studio", "live")
+
+
 def candidates_for(client: dict, limit: int = 120) -> list[dict]:
-    """Code-side filter before Claude ranks: date window, open events, client's places and event types."""
+    """SOP filter before Claude ranks: 4-5 months out onward, open events, client's places, event-type rules."""
     p = client["profile"]
-    months = int(p.get("months_ahead") or 12)
-    start = date.today().toordinal() + int(p.get("min_days_ahead") or 45)
+    months = int(p.get("months_ahead") or config.TEDX_DEFAULT_MONTHS)
+    start = date.today().toordinal() + int(p.get("min_days_ahead") or config.TEDX_DEFAULT_MIN_DAYS)
     d_from = date.fromordinal(start).isoformat()
     d_to = date.fromordinal(date.today().toordinal() + months * 31).isoformat()
-    places = [x.lower() for x in _as_list(p.get("countries")) + _as_list(p.get("cities"))]
-    types_ok = [x.lower() for x in _as_list(p.get("event_types"))] or ["standard", "university", "women", "business"]
+    places = [x.lower() for x in _as_list(p.get("countries")) + _as_list(p.get("cities"))] or \
+        [x.lower() for x in config.TEDX_DEFAULT_COUNTRIES]
+    women_ok = str(p.get("women_events", "")).lower() in ("yes", "true", "1")
+    youth_ok = str(p.get("youth_events", "yes")).lower() not in ("no", "false", "0")
+    alumni = [x.lower() for x in _as_list(p.get("schools"))]
     already = {o["ext_id"] for o in store.list_opportunities(client["id"], kind="tedx")}
     out = []
     for ev in store.tedx_events(d_from, d_to):
-        if ev["ext_id"] in already or not open_to_speakers(ev):
+        t = (ev["type"] or "").lower()
+        if ev["ext_id"] in already or not open_to_speakers(ev) or t in SKIP_TYPES:
             continue
-        if ev["type"] and ev["type"].lower() not in types_ok:
+        if t == "women" and not women_ok:
             continue
-        if places and not any(pl in f"{ev['city']} {ev['country']}".lower() for pl in places):
+        if t == "youth" and not youth_ok:
             continue
-        out.append(ev)
+        name_place = f"{ev['name']} {ev['city']} {ev['country']}".lower()
+        is_alumni = any(s in name_place for s in alumni)
+        if not is_alumni and not any(pl in name_place for pl in places):
+            continue
+        out.append({**ev, "alumni_tie": is_alumni,
+                    "type_note": {"youth": "Youth: continue only if adults organize it",
+                                  "salon": "Salon: some invite new speakers, ask",
+                                  "university": "University: often invitation-only"}.get(t, "")})
+    out.sort(key=lambda e: (not e["alumni_tie"], e["date"]))
     return out[:limit]
 
 
+SOCIAL = ("facebook.", "twitter.", "x.com", "instagram.", "linkedin.", "youtube.", "tiktok.", "linktr.ee")
+
+
 def event_details(url_or_id: str) -> dict:
-    """The event's ted.com page, plus its own website's speaker application links and contact emails."""
+    """SOP 'collect details': ted.com page (organizers, website), then the event's own site
+    (theme text, application form, deadline text, contact emails, mailing list)."""
     url = url_or_id if str(url_or_id).startswith("http") else f"https://www.ted.com/tedx/events/{url_or_id}"
     info = web.page_info(url, max_chars=6000)
+    organizers = [l for l in info["all_links"] if "ted.com/profiles/" in l["url"]][:6]
     site = next((l["url"] for l in info["external_links"]
-                 if "ted.com" not in l["url"] and not any(s in l["url"] for s in
-                 ("facebook.", "twitter.", "x.com", "instagram.", "linkedin.", "youtube.", "tiktok."))), "")
-    out = {"ted_page": url, "summary_text": info["text"], "event_website": site,
-           "apply_links": info["apply_links"], "emails": info["emails"],
-           "social_links": [l["url"] for l in info["external_links"] if l["url"] != site][:10]}
+                 if "ted.com" not in l["url"] and not any(s in l["url"] for s in SOCIAL)), "")
+    out = {"ted_page": url, "ted_page_text": info["text"], "event_website": site,
+           "organizers": organizers, "apply_links": info["apply_links"], "emails": info["emails"],
+           "social_links": [l["url"] for l in info["external_links"] if any(s in l["url"] for s in SOCIAL)][:10],
+           "newsletter_links": info["newsletter_links"]}
     if site:
         try:
-            s = web.page_info(site, max_chars=4000)
+            s = web.page_info(site, max_chars=6000)
             out["website_text"] = s["text"]
             out["apply_links"] = web._dedupe(out["apply_links"] + s["apply_links"])
             out["emails"] = sorted(set(out["emails"]) | set(s["emails"]))
+            out["newsletter_links"] = web._dedupe(out["newsletter_links"] + s["newsletter_links"])
+            out["website_has_signup_form"] = s["has_signup_form"]
+            out["social_links"] = sorted(set(out["social_links"]) | {l["url"] for l in s["external_links"]
+                                                                     if any(x in l["url"] for x in SOCIAL)})[:12]
         except Exception as e:  # noqa: BLE001
             out["website_error"] = str(e)[:200]
+    else:
+        out["note"] = ("No website on the ted.com page. Search the web for the event name and confirm a result "
+                       "by matching location, date and theme. If nothing matches, skip the event.")
     return out
 
 
